@@ -1,0 +1,44 @@
+name: Geometry placement build
+on:
+  push:
+    branches: [experiment/6gb-residency]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    if: github.repository == 'Pratham2511/vodka'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      RUSTFLAGS: -C target-cpu=x86-64-v3
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile and test placement rules
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal --no-self-update
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustc +1.98.1 --edition 2024 --test crates/larp-gpu/src/pieces/placement.rs -o placement-tests.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\placement-tests.exe
+      - name: Build runtime with matching shaders
+        shell: pwsh
+        run: |
+          $env:VODKA_BUILD_ID = "geometry-$env:GITHUB_SHA"
+          cargo +1.98.1 build --locked --release --target x86_64-pc-windows-msvc -p larp
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $release = 'target/x86_64-pc-windows-msvc/release'
+          New-Item -ItemType Directory -Path bundle
+          Copy-Item "$release/vodka.exe" bundle/
+          Copy-Item target/shader-replace bundle/ -Recurse
+          Get-ChildItem bundle -Recurse -File | Get-FileHash -Algorithm SHA256 | Format-List
+      - uses: actions/upload-artifact@v4
+        with:
+          name: geometry-runtime
+          path: bundle/
+          if-no-files-found: error
+          retention-days: 5

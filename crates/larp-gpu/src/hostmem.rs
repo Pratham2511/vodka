@@ -171,6 +171,15 @@ static IN_HEAPS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 /// Objects that took no private data, so are not counted (said once).
 static UNTAGGED: AtomicU64 = AtomicU64::new(0);
 
+/// Lock-free snapshot for allocation decisions under the pieces mutex.
+/// Stop requesting shared geometry if any allocation escaped accounting.
+pub(crate) fn geometry_bytes() -> Option<[u64; 2]> {
+    if UNTAGGED.load(Ordering::Relaxed) != 0 {
+        return None;
+    }
+    Some([0, 1].map(|i| BYTES[Pool::Geometry as usize][i].load(Ordering::Relaxed)))
+}
+
 fn add(pool: Pool, place: Place, bytes: u64) {
     BYTES[pool as usize][place as usize].fetch_add(bytes, Ordering::Relaxed);
 }

@@ -110,6 +110,8 @@
 //! Diagnostics builds count it in the frame lines ([`report`]), with the
 //! title's premises the design rests on.
 
+mod placement;
+
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
@@ -413,7 +415,35 @@ impl State {
                 crate::host::note_buffer("streamed geometry's pieces, reserved", s.resource(), size);
                 Some(s.resource().clone())
             }
-            None => host.uav_buffer(crate::hostmem::Pool::Geometry, size),
+            None => {
+                // Allocation is serialized by STATE. Leave sparse resources
+                // and individually sized buffers entirely on the old path.
+                static LIMIT: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+                let limit = *LIMIT.get_or_init(|| {
+                    placement::limit(std::env::var("VODKA_GEOMETRY_L0_MB").ok().as_deref())
+                });
+                let shared = large && size == LARGE && limit != 0
+                    && crate::hostmem::geometry_bytes().is_some_and(|[local, pc]| {
+                        placement::eligible(
+                            limit, size, local, pc,
+                            crate::host::available_physical_ram(),
+                            crate::host::available_commit_headroom(),
+                        )
+                    });
+                let attempt = shared.then(|| host.shared_geometry(size)).flatten();
+                if shared && attempt.is_none() {
+                    tracing::warn!("geometry: L0 request failed, retrying in device memory");
+                }
+                let resource = attempt.or_else(|| host.uav_buffer(crate::hostmem::Pool::Geometry, size));
+                if large && limit != 0 {
+                    tracing::info!(
+                        slot, size_mib = size >> 20, requested_l0 = shared,
+                        live_mib = ?crate::hostmem::geometry_bytes().map(|v| v.map(|b| b >> 20)),
+                        "geometry: whole slab (live MiB: local, L0)"
+                    );
+                }
+                resource
+            }
         };
         let Some(resource) = resource else {
             add(NO_BUFFER, 1);

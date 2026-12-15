@@ -17019,13 +17019,24 @@ impl Host {
     /// (`crate::hostmem`).
     #[track_caller]
     pub(crate) fn uav_buffer(&self, pool: Pool, size: u64) -> Option<ID3D12Resource> {
-        crate::made::at("card buffer", size);
-        MADE[4].fetch_add(1, Ordering::Relaxed);
-        MADE[5].fetch_add(size, Ordering::Relaxed);
-        let heap = D3D12_HEAP_PROPERTIES {
-            Type: D3D12_HEAP_TYPE_DEFAULT,
-            ..Default::default()
-        };
+        self.committed_uav(pool, size, false)
+    }
+
+    /// Same UAV flags and initial state as local geometry, with the L0
+    /// write-back heap properties already used for shared owned slabs.
+    /// GPU copies populate the buffer; there is no CPU mapping.
+    #[track_caller]
+    pub(crate) fn shared_geometry(&self, size: u64) -> Option<ID3D12Resource> {
+        self.committed_uav(Pool::Geometry, size, true)
+    }
+
+    #[track_caller]
+    fn committed_uav(&self, pool: Pool, size: u64, shared: bool) -> Option<ID3D12Resource> {
+        crate::made::at(if shared { "shared geometry" } else { "card buffer" }, size);
+        let counter = if shared { 2 } else { 4 };
+        MADE[counter].fetch_add(1, Ordering::Relaxed);
+        MADE[counter + 1].fetch_add(size, Ordering::Relaxed);
+        let heap = crate::ownedslab::properties(shared);
         let desc = D3D12_RESOURCE_DESC {
             Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
             Width: size.max(1),
@@ -17041,7 +17052,7 @@ impl Host {
             ..Default::default()
         };
         let mut buffer: Option<ID3D12Resource> = None;
-        // SAFETY: plain creation of a device-local buffer.
+        // SAFETY: both paths create a committed UAV with a valid heap and COMMON state.
         let made = unsafe {
             self.device.CreateCommittedResource(
                 &heap,

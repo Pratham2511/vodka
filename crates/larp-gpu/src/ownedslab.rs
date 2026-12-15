@@ -230,7 +230,7 @@ pub(crate) fn shadow_buffer(size: u64, shared: bool) -> Option<(windows::Win32::
     Some((buffer, placed))
 }
 
-fn properties(shared: bool) -> D3D12_HEAP_PROPERTIES {
+pub(crate) fn properties(shared: bool) -> D3D12_HEAP_PROPERTIES {
     use windows::Win32::Graphics::Direct3D12::{
         D3D12_CPU_PAGE_PROPERTY_WRITE_BACK, D3D12_HEAP_TYPE_CUSTOM, D3D12_MEMORY_POOL_L0,
     };
