@@ -17075,6 +17075,33 @@ impl Host {
         }
     }
 
+    /// A standalone uploaded object. Never change the backing of mapped
+    /// objects, local mirrors, pooled resources or their alias partners.
+    pub(crate) fn uploaded_object_buffer(&self, size: u64) -> Option<ID3D12Resource> {
+        crate::hostmem::try_shared_copy(size, |heap| {
+            let desc = D3D12_RESOURCE_DESC {
+                Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
+                Width: size,
+                Height: 1,
+                DepthOrArraySize: 1,
+                MipLevels: 1,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+                Flags: D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+                ..Default::default()
+            };
+            let mut buffer: Option<ID3D12Resource> = None;
+            // SAFETY: same device, flags and initial state as committed_uav.
+            unsafe {
+                self.device.CreateCommittedResource(
+                    heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON,
+                    None, &mut buffer,
+                )
+            }.ok()?;
+            buffer
+        }).or_else(|| self.uav_buffer(Pool::Copies, size))
+    }
+
     /// Title memory synchronized with enhanced barriers. Creating the buffer
     /// with an initial layout keeps copies and shader accesses in the same
     /// barrier model, including when a copy destination becomes a source in
@@ -17097,6 +17124,21 @@ impl Host {
             ..Default::default()
         };
         let mut buffer: Option<ID3D12Resource> = None;
+        if placement.is_none()
+            && let Some(shared) = crate::hostmem::try_shared_copy(size, |heap| {
+                let mut resource: Option<ID3D12Resource> = None;
+                // SAFETY: same enhanced-barrier descriptor as the committed fallback.
+                unsafe {
+                    device.CreateCommittedResource3(
+                        heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_BARRIER_LAYOUT_UNDEFINED,
+                        None, None, None, &mut resource,
+                    )
+                }.ok()?;
+                resource
+            })
+        {
+            return Some(shared);
+        }
         // SAFETY: a plain buffer, with a live heap for a placed allocation.
         let made = unsafe {
             if let Some((heap, offset)) = placement {

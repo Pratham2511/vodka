@@ -2702,7 +2702,7 @@ impl Shadow {
             Some((buffer, map)) => (buffer, Some(Box::new(objdirect::Direct::new(map))), None),
             None => match crate::ownedslab::shadow_buffer(size, false) {
                 Some((buffer, placed)) => (buffer, None, Some(placed)),
-                None => (host()?.uav_buffer(crate::hostmem::Pool::Copies, size)?, None, None),
+                None => (host()?.uploaded_object_buffer(size)?, None, None),
             },
         };
         crate::host::name(&buffer, || format!("buffer object {start:#x}+{len:#x}, uploaded"));

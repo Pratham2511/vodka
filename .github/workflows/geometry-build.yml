@@ -25,6 +25,10 @@ jobs:
           rustc +1.98.1 --edition 2024 --test crates/larp-gpu/src/pieces/placement.rs -o placement-tests.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           .\placement-tests.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustc +1.98.1 --edition 2024 --test crates/larp-gpu/src/copy_budget.rs -o copy-tests.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\copy-tests.exe
       - name: Build runtime with matching shaders
         shell: pwsh
         run: |

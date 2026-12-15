@@ -525,6 +525,7 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
     let free = mb(a.free[crate::hostmem::Place::Card as usize]);
     tracing::info!(
         pools = %pools,
+        copy_l0_mb = mb(crate::copy_budget::LIVE.load(Relaxed)),
         free_in_layer_heaps_mb = free,
         card_mb = mb(f.used),
         budget_mb = mb(f.budget),

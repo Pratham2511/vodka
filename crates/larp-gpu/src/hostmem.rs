@@ -237,7 +237,16 @@ pub(crate) fn piece_back(pool: Pool, place: Place, bytes: u64) {
 
 /// Counts `bytes` at `place` into `pool` until the host destroys `object`.
 fn tag(object: &ID3D12Object, pool: Pool, place: Place, bytes: u64) {
-    let tag = Box::into_raw(Box::new(Tag { methods: &METHODS, refs: AtomicU32::new(1), pool, place, bytes }));
+    tag_with_charge(object, pool, place, bytes, None);
+}
+
+fn tag_with_charge(
+    object: &ID3D12Object, pool: Pool, place: Place, bytes: u64,
+    charge: Option<crate::copy_budget::Charge<'static>>,
+) -> bool {
+    let tag = Box::into_raw(Box::new(Tag {
+        methods: &METHODS, refs: AtomicU32::new(1), pool, place, bytes, _charge: charge,
+    }));
     // SAFETY: a COM object of ours, its first field its method table; the
     // `IUnknown` made here owns the reference it was made with.
     let unknown = unsafe { IUnknown::from_raw(tag.cast()) };
@@ -250,7 +259,45 @@ fn tag(object: &ID3D12Object, pool: Pool, place: Place, bytes: u64) {
         if UNTAGGED.fetch_add(1, Ordering::Relaxed) == 0 {
             tracing::warn!(error = %e, pool = pool.name(), bytes, "memory account: a host object takes no private data and is not counted (said once; counted)");
         }
+        return false;
     }
+    true
+}
+
+/// Only for new standalone, unmapped, aligned UAVs. The caller retains
+/// its original resource description and barrier model. A rejected heap
+/// or lifetime tag falls through to the existing device-local path.
+pub(crate) fn try_shared_copy(
+    size: u64,
+    create: impl FnOnce(&D3D12_HEAP_PROPERTIES) -> Option<ID3D12Resource>,
+) -> Option<ID3D12Resource> {
+    use crate::copy_budget::{LIVE, limit, reserve};
+    static CAP: OnceLock<u64> = OnceLock::new();
+    let cap = *CAP.get_or_init(|| limit(std::env::var("VODKA_COPY_L0_MB").ok().as_deref()));
+    if cap == 0 || UNTAGGED.load(Ordering::Relaxed) != 0 {
+        return None;
+    }
+    let local = BYTES[Pool::Copies as usize][Place::Card as usize].load(Ordering::Relaxed);
+    let charge = reserve(&LIVE, cap, size, local, || Some((
+        crate::host::available_physical_ram()?, crate::host::available_commit_headroom()?,
+    )))?;
+    static FAILED: AtomicBool = AtomicBool::new(false);
+    if FAILED.load(Ordering::Relaxed) {
+        return None;
+    }
+    let Some(buffer) = create(&crate::ownedslab::properties(true)) else {
+        if !FAILED.swap(true, Ordering::Relaxed) {
+            tracing::warn!(size, "copies: L0 allocation failed, reverting to device memory");
+        }
+        return None;
+    };
+    if !tag_with_charge(&buffer, Pool::Copies, Place::Pc, size, Some(charge)) {
+        return None;
+    }
+    static FIRST: std::sync::Once = std::sync::Once::new();
+    FIRST.call_once(|| tracing::info!(size, cap, "copies: bounded L0 placement active"));
+    crate::host::note_buffer("shared GPU copy", &buffer, size);
+    Some(buffer)
 }
 
 /// A counted object's pool, place and bytes: private data of the object, a
@@ -263,6 +310,7 @@ struct Tag {
     pool: Pool,
     place: Place,
     bytes: u64,
+    _charge: Option<crate::copy_budget::Charge<'static>>,
 }
 
 #[repr(C)]

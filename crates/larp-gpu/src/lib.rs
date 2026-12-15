@@ -34,6 +34,7 @@ mod refill;
 mod sparse;
 pub mod cardmem;
 mod hostmem;
+mod copy_budget;
 mod poolheap;
 mod ownedslab;
 pub mod heapfeed;
