@@ -422,22 +422,23 @@ impl State {
                 let limit = *LIMIT.get_or_init(|| {
                     placement::limit(std::env::var("VODKA_GEOMETRY_L0_MB").ok().as_deref())
                 });
-                let shared = large && size == LARGE && limit != 0
-                    && crate::hostmem::geometry_bytes().is_some_and(|[local, pc]| {
-                        placement::eligible(
-                            limit, size, local, pc,
-                            crate::host::available_physical_ram(),
-                            crate::host::available_commit_headroom(),
-                        )
-                    });
+                let candidate = large && size == LARGE && limit != 0;
+                let ram = candidate.then(crate::host::available_physical_ram).flatten();
+                let commit = candidate.then(crate::host::available_commit_headroom).flatten();
+                let shared = candidate && crate::hostmem::geometry_bytes().is_some_and(|[local, pc]| {
+                    placement::eligible(limit, size, local, pc, ram, commit)
+                });
                 let attempt = shared.then(|| host.shared_geometry(size)).flatten();
                 if shared && attempt.is_none() {
                     tracing::warn!("geometry: L0 request failed, retrying in device memory");
                 }
+                let placed_l0 = attempt.is_some();
                 let resource = attempt.or_else(|| host.uav_buffer(crate::hostmem::Pool::Geometry, size));
                 if large && limit != 0 {
                     tracing::info!(
                         slot, size_mib = size >> 20, requested_l0 = shared,
+                        limit_mib = limit >> 20, ram_mib = ?ram.map(|n| n >> 20),
+                        commit_mib = ?commit.map(|n| n >> 20), placed_l0,
                         live_mib = ?crate::hostmem::geometry_bytes().map(|v| v.map(|b| b >> 20)),
                         "geometry: whole slab (live MiB: local, L0)"
                     );

@@ -1,6 +1,6 @@
 # Bash, source before calling the Linux runner. Select the game and cache
 # directories in the local launcher. Do not share cache files across drivers.
-export VODKA_GEOMETRY_L0_MB=768 VODKA_COPY_L0_MB=128
+export VODKA_GEOMETRY_L0_MB=1024 VODKA_COPY_L0_MB=128
 # Reduce transient host reserves during scene changes. Keep the on-disk caches.
 export LARP_INFLATE_CACHE_MB=64 LARP_ARENA_KEEP=0 LARP_UPLOAD_HEAP_RETAIN=0
 export LARP_RT=off LARP_RR=off LARP_FRAME_GENERATION=off
