@@ -6,7 +6,7 @@ Merge the supplied settings into the title settings file. Source `profile.sh` in
 
 ## Trade-offs
 
-* Keep 720p output, low crowd and traffic density, and conservative world textures. Keep 50% draw scale and medium character texture ceiling. Disable extra sharpening to reduce highlight halos and allow one high-detail vehicle. A ceiling cannot ensure high-detail models load.
+* Keep 720p output, 10% ambient crowd and traffic density, and conservative world textures. Keep 50% draw scale and medium character texture ceiling. Disable extra sharpening to reduce highlight halos and allow one high-detail vehicle. A ceiling cannot ensure high-detail models load.
 * Let the built-in command translation scheduler compare frame times and choose between dedicated translation workers and the recording threads. Keep the same startup compiler worker policy.
 * Reuse drawn pipelines and compute warmup. New scenes can still require compilation. A new executable can change the warm manifest identity. Leave existing cache files in place.
 * Limit the decoded zlib working set to 64 MiB, release returned streaming pages and use the single-spare upload path. This trades some potential decoding and allocation work for system memory headroom. Disk caches are unaffected.
